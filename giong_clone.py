@@ -26,6 +26,8 @@ import zipfile
 
 import numpy as np
 
+import ngat_nghi
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 TIEN_TO_CLONE = "clone:"
 
@@ -318,7 +320,9 @@ _KHONG_HET_CAU = "".join(rf"(?<!\b{t}\.)" for t in (
     "Mr", "Mrs", "Ms", "Dr", "St", "Jr", "Sr", "Prof", "vs", "No", "Mt", "Ft", r"e\.g", r"i\.e", "etc", r"U\.S",
     "approx", "Gen", "Capt", "Lt", "Sgt", "Rev", "Gov", "Sen", "Inc", "Ltd", "Ave", "Blvd",
     "Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sept", "Sep", "Oct", "Nov", "Dec"))
-_CAT_CAU = re.compile(_KHONG_HET_CAU + r"(?<=[.!?\u2026])[\"')\]]*\s+(?=[\"'(\[]?[A-Z0-9])|(?<=\u2026)\s+|"
+# chữ hoa đầu câu: A-Z, số và mọi chữ hoa có dấu (câu tiếng Việt mở bằng Đ, Ă, Â, Ê, Ô, Ơ, Ư, Á...)
+_CHU_HOA_DAU_CAU = "A-Z0-9" + "".join(c for c in map(chr, range(0xC0, 0x1EFA)) if c.isupper())
+_CAT_CAU = re.compile(_KHONG_HET_CAU + r"(?<=[.!?\u2026])[\"')\]]*\s+(?=[\"'(\[]?[" + _CHU_HOA_DAU_CAU + r"])|(?<=\u2026)\s+|"
                       r"(?<=\.\.\.)\s+")
 
 
@@ -378,18 +382,25 @@ def chia_phan_clone(van_ban, toi_da=KHUNG_MAY_DOC, dau_ngan=0, tu_dong=False):
             continue
         for ci, (cau, the_cau) in enumerate(cac_cau):
             sac = (the_cau or phan_loai_cau(cau, di, so_doan)) if tu_dong else None
-            manh = _cat_cau_dai(cau, toi_da)
-            if dau_ngan and not phan and len(chuan_hoa_tieng_anh(cau)) > dau_ngan:
-                ngan = _cat_cau_dai(cau, dau_ngan)
-                manh = [ngan[0]] + (_cat_cau_dai(" ".join(ngan[1:]), toi_da) if len(ngan) > 1 else [])
-            for mi, m in enumerate(manh):
-                if mi < len(manh) - 1:
-                    ngat = "phay"
-                elif ci < len(cac_cau) - 1:
-                    ngat = "lung" if re.search(r"(…|\.\.\.)[\"')\]]*$", m) else "cau"
-                else:
-                    ngat = "doan"
-                phan.append({"chu": m, "ngat": ngat, **({"sac": sac} if tu_dong else {})})
+            tu_ngat = ngat_nghi.dang_bat()
+            # tự ngắt nghỉ: mỗi mệnh đề (dấu phẩy, chấm phẩy, hai chấm, liên từ trong câu dài) là một phần
+            menh = ngat_nghi.tach_menh_de(cau) if tu_ngat else [(cau, None)]
+            for mdi, (menh_chu, loai_menh) in enumerate(menh):
+                manh = _cat_cau_dai(menh_chu, toi_da)
+                if dau_ngan and not phan and len(chuan_hoa_tieng_anh(menh_chu)) > dau_ngan:
+                    ngan = _cat_cau_dai(menh_chu, dau_ngan)
+                    manh = [ngan[0]] + (_cat_cau_dai(" ".join(ngan[1:]), toi_da) if len(ngan) > 1 else [])
+                for mi, m in enumerate(manh):
+                    if mi < len(manh) - 1:
+                        # cắt vì quá khung: ở dấu phẩy thì ngắt như dấu phẩy, giữa chừng thì ngắt rất nhẹ
+                        ngat = ("phay" if m.rstrip().endswith((",", ";", ":")) else "cat") if tu_ngat else "phay"
+                    elif mdi < len(menh) - 1:
+                        ngat = loai_menh or "phay"
+                    elif ci < len(cac_cau) - 1:
+                        ngat = "lung" if re.search(r"(…|\.\.\.)[\"')\]]*$", m) else "cau"
+                    else:
+                        ngat = "doan"
+                    phan.append({"chu": m, "ngat": ngat, **({"sac": sac} if tu_dong else {})})
     if phan:
         phan[-1]["ngat"] = "het"
     return phan
@@ -406,7 +417,10 @@ def chia_theo_may(van_ban, may, muc=MUC_MAC_DINH):
 
 
 def lang_sau(ngat):
-    return {"phay": LANG_PHAY, "cau": LANG_CAU, "doan": LANG_DOAN, "lung": LANG_LUNG}.get(ngat, 0.0)
+    """Giây lặng sau một phần. Công tắc tự ngắt nghỉ (ngat_nghi.dat) tắt thì đúng các hằng LANG_* cũ."""
+    if not ngat_nghi.dang_bat():
+        return {"phay": LANG_PHAY, "cau": LANG_CAU, "doan": LANG_DOAN, "lung": LANG_LUNG}.get(ngat, 0.0)
+    return ngat_nghi.lang(ngat)
 
 
 # ---------------------------------------------------------------- âm thanh: đọc, cắt lặng, ghép

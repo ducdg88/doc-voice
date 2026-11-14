@@ -36,6 +36,7 @@ import edge_tts
 import numpy as np
 
 import giong_clone as gc
+import ngat_nghi
 import may_nhe as mn
 import phat_luong as pl
 try:
@@ -148,6 +149,7 @@ FRAME_IM_LANG = bytes.fromhex(
     "fff364c40000000348000000004c414d455555554c414d45332e313031202862657461203329"
 ) + b"\x55" * 106
 GIAY_MOI_FRAME = 0.024  # 576 samples / 24000 Hz = 24 ms mỗi frame
+EDGE_IM_SAN = 0.0  # giây im sẵn ở đầu và cuối mỗi đoạn Edge, trừ khỏi khoảng lặng chèn (đo bằng silencedetect)
 TOI_DA_PAUSE = 10.0  # giây, trần cho mỗi chỉ dẫn [nghỉ ...] để không sinh file mp3 khổng lồ
 
 TEN_NGON_NGU = {
@@ -383,6 +385,25 @@ def chia_doan(van_ban, toi_da=DO_DAI_DOAN):
     if hien_tai:
         doan.append(hien_tai)
     return doan
+
+
+def muc_doc_tu_ngat(van_ban):
+    """Một khối chữ -> [("text", chữ) | ("pause", giây)] cho đường Edge. Công tắc tự ngắt nghỉ tắt thì
+    đúng như cũ (chia_doan, Edge tự ngắt trong từng đoạn). Bật thì mỗi mệnh đề là một lượt gửi,
+    khoảng lặng giữa chúng ghép bằng khung mp3 im lặng (không đổi tốc độ đọc); phần cuối khối không
+    thêm lặng vì sau khối là khoảng nghỉ người dùng đặt hoặc hết bài. Lặng chèn = lặng cần trừ
+    khoảng im sẵn ở đầu và cuối mỗi đoạn Edge (EDGE_IM_SAN)."""
+    ra = []
+    if not ngat_nghi.dang_bat():
+        return [("text", d) for d in chia_doan(van_ban) if re.search(r"\w", d)]
+    for chu, loai in ngat_nghi.tach_ngat(van_ban):
+        for d in chia_doan(chu):
+            if re.search(r"\w", d):
+                ra.append(("text", d))
+        giay = ngat_nghi.lang(loai) - EDGE_IM_SAN
+        if loai != "het" and giay > 0:
+            ra.append(("pause", round(giay, 3)))
+    return ra
 
 
 def doc_docx(duong_dan):
@@ -1560,6 +1581,7 @@ class App(tk.Tk):
         self.configure(bg="#f6f8fa")
         self.giong = doc_json(FILE_GIONG, [])
         self.cd = doc_json(FILE_CAI_DAT, {})
+        ngat_nghi.dat(*ngat_nghi.doc_cai_dat(self.cd))      # chưa lưu gì thì mặc định bật, mức vừa; không ghi đè file
         if chuyen_arthur_lan_dau(self.cd):
             try:
                 ghi_json(FILE_CAI_DAT, self.cd)
@@ -3204,9 +3226,7 @@ class App(tk.Tk):
                 danh_sach_muc.append(("pause", val))
             else:
                 chu_ap_td = ap_tu_dien(gc.bo_the(val), td)   # thẻ [hồi hộp]... không đọc thành chữ
-                for d in chia_doan(chu_ap_td):
-                    if re.search(r"\w", d):
-                        danh_sach_muc.append(("text", d))
+                danh_sach_muc.extend(muc_doc_tu_ngat(chu_ap_td))
 
         if not danh_sach_muc:
             self.after(0, self._bao, "Không có chữ nào để đọc", 0)
@@ -3506,6 +3526,21 @@ class App(tk.Tk):
         ttk.Checkbutton(f_cl, text="Nghe ngay từ câu đầu trong lúc máy còn đọc các câu sau",
                         variable=var_nghe).pack(anchor="w")
 
+        # 3b. Tự ngắt nghỉ
+        f_ng = ttk.LabelFrame(khung, text=" Tự ngắt nghỉ khi đọc ", padding=10)
+        f_ng.pack(fill="x", pady=(0, 10))
+        bat_ng, muc_ng = ngat_nghi.doc_cai_dat(self.cd)
+        var_ngat = tk.BooleanVar(value=bat_ng)
+        ttk.Checkbutton(f_ng, text="Tự nhận diện chỗ ngắt: dấu phẩy, chấm câu, xuống dòng, câu dài ngắt ở liên từ",
+                        variable=var_ngat).pack(anchor="w", pady=(0, 4))
+        hang_ng = ttk.Frame(f_ng)
+        hang_ng.pack(fill="x")
+        ttk.Label(hang_ng, text="Mức nghỉ:").pack(side="left")
+        var_muc_ng = tk.StringVar(value=ngat_nghi.TEN_MUC_NGAT[muc_ng])
+        ttk.Combobox(hang_ng, values=[ngat_nghi.TEN_MUC_NGAT[m] for m in ngat_nghi.MUC_NGAT],
+                     textvariable=var_muc_ng, state="readonly", width=8).pack(side="left", padx=8)
+        ttk.Label(hang_ng, text="(Vừa: phẩy 0,3 giây, chấm 0,6 giây, hết đoạn 0,9 giây)").pack(side="left")
+
         # 4. Khởi động & Cập nhật
         f_kd = ttk.LabelFrame(khung, text=" Cập nhật & Hiệu năng ", padding=10)
         f_kd.pack(fill="x", pady=(0, 14))
@@ -3552,6 +3587,11 @@ class App(tk.Tk):
             self.cd["kiem_whisper"] = var_kiem.get()
             self.cd["xuat_wav"] = var_wav.get()
             self.cd["nghe_ngay"] = var_nghe.get()
+            self.cd["ngat_nghi_tu_dong"] = var_ngat.get()
+            self.cd["ngat_nghi_muc"] = next((m for m in ngat_nghi.MUC_NGAT
+                                             if ngat_nghi.TEN_MUC_NGAT[m] == var_muc_ng.get()),
+                                            ngat_nghi.MUC_NGAT_MAC_DINH)
+            ngat_nghi.dat(*ngat_nghi.doc_cai_dat(self.cd))
             try:
                 self.cd["song_song"] = int(var_ss.get())
             except Exception:
