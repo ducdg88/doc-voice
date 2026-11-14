@@ -3740,6 +3740,10 @@ class App(tk.Tk):
             except Exception:
                 pass
             self._hen_nhip = None
+        try:
+            ngat_nghi.dat(False)
+        except Exception:
+            pass
         super().destroy()
 
     def _thoat(self):
