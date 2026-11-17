@@ -2,11 +2,11 @@
 giây lặng cần chèn ở mỗi chỗ.
 
 Chỗ ngắt (loại, mức vừa):
-  phay  dấu phẩy, chấm phẩy, hai chấm            khoảng 0,30 giây
+  phay  dấu phẩy, chấm phẩy, hai chấm            nghe ra khoảng 0,3 giây
   lien  câu dài trên 25 từ không có dấu: ngắt nhẹ trước liên từ (và, nhưng, vì, nên, rồi, thì...)
-  cau   dấu chấm, chấm hỏi, chấm than             khoảng 0,60 giây
-  lung  dấu ba chấm giữa đoạn                     khoảng 0,70 giây
-  doan  xuống dòng hay hết đoạn                   khoảng 0,90 giây
+  cau   dấu chấm, chấm hỏi, chấm than             nghe ra khoảng 0,6 giây
+  lung  dấu ba chấm giữa đoạn                     nghe ra khoảng 0,7 giây
+  doan  xuống dòng hay hết đoạn                   nghe ra khoảng 0,9 giây
   cat   chỗ máy buộc cắt câu quá khung đọc (không phải dấu câu)  ngắn nhất
 
 Lặng được chèn bằng cách ghép âm (mảng không hoặc khung mp3 im lặng), không đổi tốc độ đọc.
@@ -19,10 +19,12 @@ MUC_NGAT_MAC_DINH = "vua"
 TEN_MUC_NGAT = {"ngan": "Ngắn", "vua": "Vừa", "dai": "Dài"}
 
 # giây lặng theo mức
+# Giá trị chèn đã trừ phần im sẵn của giọng (đo silencedetect bài mẫu Arthur mức vừa: phẩy 0,32 đến 0,35,
+# chấm 0,6 đến 0,65, hết đoạn 0,94 giây).
 BANG_LANG = {
-    "ngan": {"phay": 0.20, "lien": 0.12, "cau": 0.45, "lung": 0.50, "doan": 0.70, "cat": 0.10},
-    "vua":  {"phay": 0.30, "lien": 0.18, "cau": 0.60, "lung": 0.70, "doan": 0.90, "cat": 0.14},
-    "dai":  {"phay": 0.40, "lien": 0.25, "cau": 0.80, "lung": 0.90, "doan": 1.15, "cat": 0.18},
+    "ngan": {"phay": 0.18, "lien": 0.10, "cau": 0.40, "lung": 0.46, "doan": 0.64, "cat": 0.10},
+    "vua":  {"phay": 0.26, "lien": 0.16, "cau": 0.56, "lung": 0.66, "doan": 0.84, "cat": 0.14},
+    "dai":  {"phay": 0.36, "lien": 0.22, "cau": 0.74, "lung": 0.84, "doan": 1.08, "cat": 0.18},
 }
 # giá trị app dùng trước khi có tự ngắt nghỉ (công tắc tắt thì giữ đúng như cũ)
 LANG_CU = {"phay": 0.14, "cau": 0.36, "doan": 0.78, "lung": 0.62, "cat": 0.14, "lien": 0.0}
@@ -171,6 +173,21 @@ def tach_menh_de(cau):
                 loai = None
             ra.append((p, loai))
     return ra
+
+
+def chen_phay_lien_tu(van_ban):
+    """Giọng Edge tự ngắt ở dấu câu nhưng không ngắt ở liên từ trong câu dài không dấu: chèn dấu phẩy ở chỗ
+    ngắt kiểu lien (Edge nghỉ khoảng 0,3 giây ở dấu phẩy). Mỗi dòng giữ một dòng; chữ không đổi, chỉ thêm phẩy."""
+    dong_ra = []
+    for dong in (van_ban or "").split("\n"):
+        if not re.search(r"\w", dong):
+            dong_ra.append(dong)
+            continue
+        phan = []
+        for chu, loai in tach_ngat(dong):
+            phan.append(chu + "," if loai == "lien" and not chu.rstrip().endswith((",", ";", ":", ".", "!", "?", "…")) else chu)
+        dong_ra.append(" ".join(phan))
+    return "\n".join(dong_ra)
 
 
 def tach_ngat(van_ban):

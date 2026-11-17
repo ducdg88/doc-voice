@@ -149,7 +149,7 @@ FRAME_IM_LANG = bytes.fromhex(
     "fff364c40000000348000000004c414d455555554c414d45332e313031202862657461203329"
 ) + b"\x55" * 106
 GIAY_MOI_FRAME = 0.024  # 576 samples / 24000 Hz = 24 ms mỗi frame
-EDGE_IM_SAN = 0.0  # giây im sẵn ở đầu và cuối mỗi đoạn Edge, trừ khỏi khoảng lặng chèn (đo bằng silencedetect)
+EDGE_IM_SAN = 1.05  # giây im Edge tự thêm mỗi lượt gửi: 0,2 đầu + 0,85 cuối (đo bằng silencedetect, mọi dấu cuối)
 TOI_DA_PAUSE = 10.0  # giây, trần cho mỗi chỉ dẫn [nghỉ ...] để không sinh file mp3 khổng lồ
 
 TEN_NGON_NGU = {
@@ -389,21 +389,13 @@ def chia_doan(van_ban, toi_da=DO_DAI_DOAN):
 
 def muc_doc_tu_ngat(van_ban):
     """Một khối chữ -> [("text", chữ) | ("pause", giây)] cho đường Edge. Công tắc tự ngắt nghỉ tắt thì
-    đúng như cũ (chia_doan, Edge tự ngắt trong từng đoạn). Bật thì mỗi mệnh đề là một lượt gửi,
-    khoảng lặng giữa chúng ghép bằng khung mp3 im lặng (không đổi tốc độ đọc); phần cuối khối không
-    thêm lặng vì sau khối là khoảng nghỉ người dùng đặt hoặc hết bài. Lặng chèn = lặng cần trừ
-    khoảng im sẵn ở đầu và cuối mỗi đoạn Edge (EDGE_IM_SAN)."""
-    ra = []
-    if not ngat_nghi.dang_bat():
-        return [("text", d) for d in chia_doan(van_ban) if re.search(r"\w", d)]
-    for chu, loai in ngat_nghi.tach_ngat(van_ban):
-        for d in chia_doan(chu):
-            if re.search(r"\w", d):
-                ra.append(("text", d))
-        giay = ngat_nghi.lang(loai) - EDGE_IM_SAN
-        if loai != "het" and giay > 0:
-            ra.append(("pause", round(giay, 3)))
-    return ra
+    đúng như cũ. Bật thì giữ nguyên cách gửi (cả khối trong một lượt) vì Edge tự nghỉ ở dấu câu
+    (đo silencedetect: phẩy 0,32 giây, chấm 0,95 giây) và mỗi lượt gửi riêng của Edge tự thêm 1,05 giây
+    im (EDGE_IM_SAN), chia nhỏ ra sẽ làm khoảng lặng dài hơn. Phần bổ sung: chèn dấu phẩy ở liên từ trong
+    câu dài trên 25 từ không có dấu. Mức ngắn, vừa, dài chỉnh chính xác ở giọng clone (Arthur)."""
+    if ngat_nghi.dang_bat():
+        van_ban = ngat_nghi.chen_phay_lien_tu(van_ban)
+    return [("text", d) for d in chia_doan(van_ban) if re.search(r"\w", d)]
 
 
 def doc_docx(duong_dan):

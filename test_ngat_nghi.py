@@ -1,9 +1,10 @@
-"""Kiểm thử mô-đun tự nhận diện và tự ngắt nghỉ khi đọc (NV-2053)."""
+"""Kiểm thử mô-đun tự nhận diện và tự ngắt nghỉ khi đọc."""
 import unittest
 import numpy as np
 import ngat_nghi
 import giong_clone as gc
 import doc_voice as dv
+import do_ngat_nghi
 
 
 class KiemTraNgatNghi(unittest.TestCase):
@@ -108,27 +109,76 @@ class KiemTraNgatNghi(unittest.TestCase):
         phan_bat = gc.chia_phan_clone(vb)
         ngat_list = [p["ngat"] for p in phan_bat]
         self.assertEqual(ngat_list, ["phay", "cau", "doan", "het"])
-        self.assertAlmostEqual(gc.lang_sau("phay"), 0.30, places=2)
-        self.assertAlmostEqual(gc.lang_sau("cau"), 0.60, places=2)
-        self.assertAlmostEqual(gc.lang_sau("doan"), 0.90, places=2)
+        self.assertAlmostEqual(gc.lang_sau("phay"), ngat_nghi.BANG_LANG["vua"]["phay"], places=2)
+        self.assertAlmostEqual(gc.lang_sau("cau"), ngat_nghi.BANG_LANG["vua"]["cau"], places=2)
+        self.assertAlmostEqual(gc.lang_sau("doan"), ngat_nghi.BANG_LANG["vua"]["doan"], places=2)
 
         # Ghép phần chèn đúng số mẫu lặng bằng mảng 0, không đổi tốc độ mẫu nói
         sr = 24000
         mau_noi = np.ones(int(0.2 * sr), dtype=np.float32) * 0.2
         ghep, moc = gc.ghep_phan([(mau_noi, gc.lang_sau("phay")), (mau_noi, gc.lang_sau("cau")), (mau_noi, 0.0)], sr)
-        mong_doi = len(mau_noi) * 3 + int(round(sr * 0.30)) + int(round(sr * 0.60))
+        mong_doi = len(mau_noi) * 3 + int(round(sr * gc.lang_sau("phay"))) + int(round(sr * gc.lang_sau("cau")))
         self.assertAlmostEqual(len(ghep), mong_doi, delta=10)
 
-        # Đường Edge sinh mục ("text", ...) và ("pause", ...)
+        # Đường Edge: Edge tự nghỉ ở dấu câu nên vẫn gửi cả khối, không chèn lặng riêng (chia nhỏ sẽ dài hơn)
         muc_edge = dv.muc_doc_tu_ngat(vb)
-        loai_edge = [m[0] for m in muc_edge]
-        self.assertIn("pause", loai_edge)
-        self.assertEqual(muc_edge[-1][0], "text")
+        self.assertTrue(all(m[0] == "text" for m in muc_edge))
 
         # Khi tắt công tắc: quay về hành vi cũ
         ngat_nghi.dat(False, "vua")
         muc_tat = dv.muc_doc_tu_ngat(vb)
-        self.assertTrue(all(m[0] == "text" for m in muc_tat))
+        self.assertEqual(muc_tat, [("text", d) for d in dv.chia_doan(vb)])
+
+    @unittest.skipUnless(do_ngat_nghi.tim_ffmpeg(), "cần ffmpeg để đo silencedetect")
+    def test_silencedetect_khoa_khoang_lang_clone_5_cau(self):
+        """Đúng đường giọng clone (chia_phan_clone, lang_sau, ghep_phan) với tiếng nói giả bằng âm thuần:
+        5 câu cho 4 khoảng lặng từ 0,5 giây (câu cuối kết thúc file) khớp từng dấu cuối câu, phẩy trong dải
+        0,25 đến 0,35, công tắc tắt thì không còn khoảng lặng từ 0,5 giây nào ngoài các hằng cũ."""
+        import tempfile
+        sr = 24000
+
+        def dung_va_do(bat):
+            ngat_nghi.dat(bat, "vua")
+            phan = gc.chia_phan_clone(do_ngat_nghi.DOAN_MAU)
+            cac = []
+            for p in phan:
+                t = np.arange(int(sr * 0.11 * len(p["chu"].split())))
+                am = (0.3 * np.sin(2 * np.pi * 220 * t / sr)).astype(np.float32)
+                cac.append((am, gc.lang_sau(p["ngat"])))
+            ghep, _ = gc.ghep_phan(cac, sr)
+            with tempfile.TemporaryDirectory() as tam:
+                duong = f"{tam}/mau.wav"
+                gc.ghi_wav(duong, ghep, sr)
+                return phan, [l[2] for l in do_ngat_nghi.do_lang(duong, -35, 0.2) if l[2] is not None]
+
+        phan, lang = dung_va_do(True)
+        dau_cuoi_cau = sum(1 for c in do_ngat_nghi.DOAN_MAU if c in ".!?")
+        self.assertEqual(dau_cuoi_cau, do_ngat_nghi.SO_CAU_MAU)
+        dai = [x for x in lang if x >= 0.5]
+        self.assertEqual(len(dai), dau_cuoi_cau - 1, lang)
+        for x in lang:
+            if x < 0.5:
+                self.assertTrue(0.25 <= x <= 0.35, f"phẩy ngoài dải 0,25 đến 0,35: {x}")
+        mong = sorted(gc.lang_sau(p["ngat"]) for p in phan if p["ngat"] in ("cau", "doan"))
+        for do, mo in zip(sorted(dai), mong):
+            self.assertAlmostEqual(do, mo, delta=0.06)
+
+        _, lang_tat = dung_va_do(False)
+        self.assertEqual(len([x for x in lang_tat if x >= 0.5]), 1)       # chỉ chỗ hết đoạn (0,78 giây cũ)
+
+    def test_edge_chen_phay_o_lien_tu_va_giu_nguyen_chu(self):
+        cau_dai = ("Chúng tôi đã chuẩn bị toàn bộ kế hoạch chi tiết cho dự án phát triển phần mềm mới trong suốt ba "
+                   "tháng qua nhưng kết quả thử nghiệm thực tế vẫn cần thêm thời gian đánh giá kỹ lưỡng.")
+        vb = "Câu ngắn thôi.\n" + cau_dai
+        ra = ngat_nghi.chen_phay_lien_tu(vb)
+        self.assertIn("ba tháng qua, nhưng kết quả", ra)
+        self.assertEqual(ra.split("\n")[0], "Câu ngắn thôi.")
+        # chỉ thêm dấu phẩy: bỏ phẩy thì chữ y nguyên
+        self.assertEqual(ra.replace(",", ""), vb.replace(",", ""))
+        ngat_nghi.dat(True, "vua")
+        self.assertIn("ba tháng qua, nhưng", " ".join(m[1] for m in dv.muc_doc_tu_ngat(vb)))
+        ngat_nghi.dat(False, "vua")
+        self.assertNotIn("qua, nhưng", " ".join(m[1] for m in dv.muc_doc_tu_ngat(vb)))
 
 
 if __name__ == "__main__":
