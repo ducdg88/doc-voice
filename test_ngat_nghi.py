@@ -90,6 +90,27 @@ class KiemTraNgatNghi(unittest.TestCase):
         self.assertEqual(menh_en[0][1], "lien")
         self.assertTrue(menh_en[1][0].lower().startswith("because "))
 
+    def test_cau_dai_khong_tach_chu_ngu_khoi_thi(self):
+        # Câu 39 từ từng bị cắt trước "thì", Edge đọc "và chị ấy, thì ở nhà" (tách chủ ngữ khỏi vị ngữ)
+        cau = ("Anh ấy đi làm từ sáng sớm tới tận chiều muộn mỗi ngày trong tuần và chị ấy thì ở nhà chăm sóc "
+               "con cái cùng với ông bà nội ngoại nhưng cả nhà vẫn vui vẻ hạnh phúc.")
+        self.assertGreater(len(cau.split()), 25)
+        menh = ngat_nghi.tach_menh_de(cau)
+        for chu, _ in menh:
+            self.assertFalse(ngat_nghi._tu_sach(chu.split()[0]) in ngat_nghi.LIEN_TU_YEU, chu)
+        self.assertTrue(any(chu.startswith("và chị ấy thì ở nhà") for chu, _ in menh), menh)
+        self.assertEqual(menh[0][1], "lien")
+        self.assertNotIn("ấy, thì", ngat_nghi.chen_phay_lien_tu(cau))
+
+    def test_thi_chi_la_phuong_an_cuoi(self):
+        # Không có liên từ mạnh, "thì" không đứng sau chủ ngữ ngắn: vẫn ngắt được ở "thì"
+        cau = ("Nếu tất cả các bạn học sinh trong lớp đều chăm chỉ làm bài tập về nhà mỗi buổi tối "
+               "thì kết quả học tập cuối năm chắc chắn sẽ tốt hơn rất nhiều so với năm học trước đây.")
+        self.assertGreater(len(cau.split()), 25)
+        menh = ngat_nghi.tach_menh_de(cau)
+        self.assertEqual(len(menh), 2, menh)
+        self.assertTrue(menh[1][0].startswith("thì kết quả"), menh)
+
     def test_tach_ngat_nhieu_doan_va_nhieu_cau(self):
         vb = "Câu mở đầu, có dấu phẩy. Câu thứ hai!\nĐoạn mới bắt đầu ở đây."
         kq = ngat_nghi.tach_ngat(vb)

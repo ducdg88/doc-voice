@@ -1,4 +1,4 @@
-﻿"""Đo tự ngắt nghỉ bằng ffmpeg silencedetect: đọc cùng một đoạn mẫu lúc tắt và lúc bật, in số khoảng lặng
+"""Đo tự ngắt nghỉ bằng ffmpeg silencedetect: đọc cùng một đoạn mẫu lúc tắt và lúc bật, in số khoảng lặng
 và độ dài từng khoảng, ghi hai file mp3 (trước, sau) để nghe thử.
 
 Chạy:  python do_ngat_nghi.py [thư mục ra] [giọng Edge]

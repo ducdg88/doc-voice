@@ -3,7 +3,8 @@ giây lặng cần chèn ở mỗi chỗ.
 
 Chỗ ngắt (loại, mức vừa):
   phay  dấu phẩy, chấm phẩy, hai chấm            nghe ra khoảng 0,3 giây
-  lien  câu dài trên 25 từ không có dấu: ngắt nhẹ trước liên từ (và, nhưng, vì, nên, rồi, thì...)
+  lien  câu dài trên 25 từ không có dấu: ngắt nhẹ trước liên từ (và, nhưng, vì, nên, rồi...;
+        "thì", "mà" chỉ khi không có liên từ khác và không đứng ngay sau chủ ngữ ngắn)
   cau   dấu chấm, chấm hỏi, chấm than             nghe ra khoảng 0,6 giây
   lung  dấu ba chấm giữa đoạn                     nghe ra khoảng 0,7 giây
   doan  xuống dòng hay hết đoạn                   nghe ra khoảng 0,9 giây
@@ -33,9 +34,14 @@ TU_TOI_DA_MENH_DE = 25      # mệnh đề dài hơn số từ này mà không c
 TU_TOI_THIEU_MENH_DE = 2    # mệnh đề ngắn hơn số từ này (một từ như "Vâng,") thì nối với mệnh đề kế
 TU_TOI_THIEU_MOI_BEN = 5    # chỗ ngắt ở liên từ phải chừa ít nhất từng này từ mỗi bên
 
-LIEN_TU = frozenset((
-    "và", "nhưng", "vì", "nên", "rồi", "thì", "mà", "còn", "hoặc", "nếu", "tuy", "song", "bởi",
+LIEN_TU_MANH = frozenset((
+    "và", "nhưng", "vì", "nên", "rồi", "còn", "hoặc", "nếu", "tuy", "song", "bởi",
     "and", "but", "because", "then", "which", "while", "although", "if", "when"))
+# "thì", "mà" hay đứng ngay sau chủ ngữ ("chị ấy thì ở nhà"): chỉ ngắt khi không có liên từ mạnh nào,
+# và không ngắt khi trong TU_CHU_NGU_NGAN từ trước nó có liên từ (chủ ngữ ngắn vừa mở mệnh đề).
+LIEN_TU_YEU = frozenset(("thì", "mà"))
+LIEN_TU = LIEN_TU_MANH | LIEN_TU_YEU
+TU_CHU_NGU_NGAN = 3
 
 VIET_TAT = frozenset(("mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "e.g", "i.e", "u.s", "u.k",
                       "a.m", "p.m", "fig", "approx", "inc", "ltd", "mt", "no", "etc", "gen", "lt", "sgt",
@@ -130,8 +136,11 @@ def _cat_o_lien_tu(chu):
     n = len(tu)
     if n <= TU_TOI_DA_MENH_DE:
         return [chu]
-    ung = [i for i in range(TU_TOI_THIEU_MOI_BEN, n - TU_TOI_THIEU_MOI_BEN + 1)
-           if i < n and _tu_sach(tu[i]) in LIEN_TU]
+    khoang = [i for i in range(TU_TOI_THIEU_MOI_BEN, n - TU_TOI_THIEU_MOI_BEN + 1) if i < n]
+    ung = [i for i in khoang if _tu_sach(tu[i]) in LIEN_TU_MANH]
+    if not ung:                                    # phương án cuối: "thì", "mà" không đứng sau chủ ngữ ngắn
+        ung = [i for i in khoang if _tu_sach(tu[i]) in LIEN_TU_YEU
+               and not any(_tu_sach(t) in LIEN_TU for t in tu[max(0, i - TU_CHU_NGU_NGAN):i])]
     if not ung:
         return [chu]
     i = min(ung, key=lambda k: abs(k - n / 2))

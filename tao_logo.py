@@ -94,8 +94,7 @@ def tao_logo_doc_voice(kich_thuoc=512):
     # Lưới mic (grille line ngang)
     for gy in range(mic_top + int(16 * ss), mic_bot - int(12 * ss), int(12 * ss)):
         # Chiều rộng tại độ cao gy
-        dy = gy - (mic_top + mic_w)
-        gw = int(math.sqrt(max(0, mic_w**2 - dy**2))) if gy < mic_top + mic_w else mic_w - int(4 * ss)
+        gw = int(math.sqrt(max(0, mic_w**2 - (gy - (mic_top + mic_w))**2))) if gy < mic_top + mic_w else mic_w - int(4 * ss)
         gw = max(gw, int(mic_w * 0.7))
         mic_draw.line([(cx - gw + int(4*ss), gy), (cx + gw - int(4*ss), gy)],
                       fill=(147, 197, 253, 200), width=int(2 * ss))
