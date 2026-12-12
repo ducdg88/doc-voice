@@ -386,6 +386,12 @@ class MayDocNhe:
         from concurrent.futures import ThreadPoolExecutor
         if self._pool is None:
             self._pool = ThreadPoolExecutor(max_workers=3)
+        can = {(re.sub(r"^\s*\([^)]*\)", "", chu).strip(), muc) for chu, muc in ds}
+        for k in [k for k in self._truoc if k not in can]:
+            # người dùng vừa nhảy câu: huỷ lượt tải còn xếp hàng của câu không còn sắp đọc, không gọi Edge thừa.
+            # Lượt đã tải xong thì giữ (có thể là câu đang đọc, sinh() sẽ lấy ra).
+            if self._truoc[k].cancel():
+                del self._truoc[k]
         for chu, muc in ds:
             chu = re.sub(r"^\s*\([^)]*\)", "", chu).strip()
             k = (chu, muc)

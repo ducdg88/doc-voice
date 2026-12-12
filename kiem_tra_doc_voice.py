@@ -3759,5 +3759,98 @@ class KiemTraDuongMayKhongGhiCung(unittest.TestCase):
         self.assertEqual(da_thu, [sys.executable])        # không biến, không python trên PATH: không thử gì
 
 
+class KiemTraTaiTruocVaChiuLoiMang(unittest.TestCase):
+    """Lỗi 1112-doc-cham-loi-giua-chung: mức Tự động tải trước Edge bằng khoá lệch nên mỗi câu gọi Edge hai lần
+    (đọc chậm, dễ bị Edge chặn), và một lượt Edge lỗi làm cả bài dừng giữa chừng."""
+
+    VB = ("The forest was quiet, and the wind moved slowly through the trees. "
+          "Suddenly, a shadow appeared near the river, but nobody saw it. "
+          "Scientists believe this oak is over one thousand years old. "
+          "However, the storm that night changed everything, and the village never forgot it.\n\n"
+          "In the morning, the people walked to the hill, looked at the broken branches, and started to rebuild.")
+
+    def _chay(self, loi_o=(), muc=gc.MUC_MAC_DINH, ngat=True, loi_chu=None, so_lan_loi=0):
+        import threading
+        import may_nhe
+        import ngat_nghi
+        goi, khoa = [], threading.Lock()
+        da_loi = [0]
+
+        async def edge_gia(chu, giong, rate, pitch):
+            with khoa:
+                goi.append((chu, rate, pitch))
+                n = len(goi)
+            if loi_chu and loi_chu in chu:
+                with khoa:
+                    da_loi[0] += 1
+                    lo = da_loi[0] <= so_lan_loi
+                if lo:
+                    raise RuntimeError("Edge TTS không trả âm thanh: NoAudioReceived (giả lập)")
+            if n in loi_o:
+                raise RuntimeError("Edge TTS không trả âm thanh: NoAudioReceived (giả lập)")
+            return str(len(chu.split())).encode()
+
+        m = may_nhe.MayDocNhe(so_luong=1)
+        m._bat = lambda bao=None: m.trang_thai()
+        m.ffmpeg = "ffmpeg"
+        m.doi = lambda am, g, tau=0.3, g_src=None: am
+        m.se_dich = lambda ref: None
+        m._se_nguon_cua = lambda g: None
+        cu = ngat_nghi.dang_bat(), ngat_nghi.muc_hien_tai()
+        ngat_nghi.dat(ngat)
+        self.addCleanup(lambda: ngat_nghi.dat(*cu))
+        with TemporaryDirectory() as tam, \
+                patch.object(may_nhe, "_edge", edge_gia), \
+                patch.object(may_nhe, "giai_ma", lambda ff, d, sr=may_nhe.SR: np.full(int(sr * 0.4 * int(d)), 0.1, np.float32)), \
+                patch.object(gc.DocDaiClone, "xuat", lambda self, *a, **k: {"xong": True}), \
+                patch.object(gc.DocDaiClone, "CHO_THU_LAI_MANG", (0.01, 0.01)):
+            dd = gc.DocDaiClone(tam, may_doc=m, kiem=None, ffmpeg="ffmpeg")
+            try:
+                kq = dd.chay(self.VB, slug="arthur", muc=muc)
+            finally:
+                if m._pool is not None:
+                    m._pool.shutdown(wait=True)
+        return dd, kq, goi
+
+    def test_tu_dong_moi_phan_chi_goi_edge_mot_lan(self):
+        dd, kq, goi = self._chay()
+        self.assertEqual(kq, {"xong": True})
+        self.assertGreater(len(dd.phan), 5)
+        self.assertEqual(len(goi), len(dd.phan))          # trước khi sửa: 21 lượt cho 11 phần
+
+    def test_tai_truoc_dung_nhip_cao_do_cua_sac_thai(self):
+        import may_nhe
+        dd, _, goi = self._chay()
+        for p in dd.phan:
+            nd = may_nhe.NHAC_DIEU[p["sac"]]
+            self.assertTrue(any(r == nd["rate"] and h == nd["pitch"] for c, r, h in goi if c.strip()),
+                            f"không có lượt Edge đúng nhịp sắc thái {p['sac']}")
+        self.assertEqual(len(set(goi)), len(goi))         # không câu nào gọi hai lần cùng tham số
+
+    def test_muc_co_dinh_van_mot_lan_moi_phan(self):
+        dd, _, goi = self._chay(muc="Kể chuyện", ngat=False)
+        self.assertEqual(len(goi), len(dd.phan))
+
+    def test_mot_luot_edge_loi_khong_lam_chet_bai(self):
+        dd, kq, goi = self._chay(loi_o={3})
+        self.assertEqual(kq, {"xong": True})
+        self.assertEqual(len(dd.san), len(dd.phan))
+        self.assertEqual(len(goi), len(dd.phan) + 1)       # chỉ đọc lại đúng câu lỗi
+
+    def test_luot_doc_chinh_loi_thi_doc_lai_dung_cau_do(self):
+        # câu lỗi cả lượt tải trước lẫn lượt đọc chính: trước đây cả bài dừng ở câu này
+        dd, kq, goi = self._chay(loi_chu="Scientists", so_lan_loi=2)
+        self.assertEqual(kq, {"xong": True})
+        self.assertEqual(len(dd.san), len(dd.phan))
+        lan = [g for g in goi if "Scientists" in g[0]]
+        self.assertEqual(len(lan), 3)
+        self.assertEqual(len(set(lan)), 1)                 # đọc lại đúng chữ, nhịp, cao độ cũ
+
+    def test_edge_loi_mai_thi_bao_ro_va_giu_cau_da_doc(self):
+        with self.assertRaises(gc.LoiClone) as cm:
+            self._chay(loi_o=set(range(4, 200)))
+        self.assertIn("bấm lại cùng văn bản", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1673,6 +1673,32 @@ class DocDaiClone:
         # ngưỡng giống giọng từng câu theo thang của máy đọc (máy Nhẹ: cosine dấu giọng OpenVoice)
         self.nguong_giong = nguong_giong if nguong_giong is not None else getattr(self.may, "nguong_giong", 0.85)
 
+    # Chịu lỗi mạng từng câu (lỗi 1112-doc-cham-loi-giua-chung): máy Nhẹ gọi Edge qua mạng, một lượt chập
+    # (NoAudioReceived, bị giới hạn lượt, mất mạng vài giây) trước đây ném thẳng ra làm cả bài dừng giữa chừng.
+    # Nay chờ rồi đọc lại đúng câu đó, đúng tham số cũ; chỉ khi hết lượt mới báo lỗi rõ câu nào.
+    # Không đổi thông số đọc: cùng chữ, cùng nhịp, cùng cao độ, cùng biến thể.
+    CHO_THU_LAI_MANG = (3, 8)
+
+    def _goi_may_chiu_loi(self, chu_gui, ref, tam, **kw):
+        so_lan = len(self.CHO_THU_LAI_MANG) + 1
+        for lan in range(so_lan):
+            try:
+                return self.may.sinh(chu_gui, ref, tam, **kw)
+            except LoiClone:
+                raise                      # lỗi của máy đọc GPU đã tự thử lại bên trong, có lời báo riêng
+            except Exception as e:
+                if lan == so_lan - 1 or (self.dung is not None and self.dung.is_set()):
+                    raise LoiClone(f"Dịch vụ đọc (Edge) lỗi ở câu \"{chu_gui[:60]}\" sau {so_lan} lượt thử: {e}. "
+                                   "Các câu đã đọc được giữ lại: bấm lại cùng văn bản để đọc tiếp từ chỗ dừng.") from e
+                cho = self.CHO_THU_LAI_MANG[lan]
+                self.bao(f"Mạng hoặc dịch vụ Edge chập, chờ {cho} giây rồi đọc lại câu này "
+                         f"(lượt {lan + 2}/{so_lan})...",
+                         len(getattr(self, "san", ())) / max(1, len(getattr(self, "phan", ()))) * 95)
+                if self.dung is not None:
+                    self.dung.wait(cho)
+                else:
+                    time.sleep(cho)
+
     def _sinh_mot(self, chu_doc, ref, ra, muc, sac=None, kiem_ngay=True, lan_truoc=0):
         """sac: sắc thái của câu ở mức Tự động. Máy đọc có do_giong thì đo giống giọng từng câu,
         dưới nguong_giong thì sinh lại bằng sắc thái nhẹ (SAC_NHE), giọng mẫu không đổi."""
@@ -1686,9 +1712,10 @@ class DocDaiClone:
             t0 = time.time()
             if getattr(self.may, "ho_tro_bien_the", False):
                 # đọc lại (lan > 0 hoặc phần đã đọc ở lượt trước, lan_truoc > 0): đổi nhẹ nhịp, cao độ để không ra đúng bản cũ
-                self.may.sinh(chu_gui, ref, tam, cfg=cx["cfg"], muc=sac or muc, bien_the=lan_truoc * self.so_lan_sinh + lan)
+                self._goi_may_chiu_loi(chu_gui, ref, tam, cfg=cx["cfg"], muc=sac or muc,
+                                       bien_the=lan_truoc * self.so_lan_sinh + lan)
             else:
-                self.may.sinh(chu_gui, ref, tam, cfg=cx["cfg"], muc=sac or muc)
+                self._goi_may_chiu_loi(chu_gui, ref, tam, cfg=cx["cfg"], muc=sac or muc)
             giay_sinh = time.time() - t0
             x, sr = doc_wav(tam)
             dai = len(cat_lang(x, sr)) / sr
@@ -1839,7 +1866,10 @@ class DocDaiClone:
                 sau, j = [], i + 1
                 while len(sau) < 6 and j < len(phan):
                     if j not in san:
-                        sau.append((chu_doc_cua(j), muc))
+                        # cùng khoá với lúc sinh: mức Tự động thì mỗi câu đọc theo sắc thái riêng của nó
+                        # (sinh nhận muc=sac or muc); khoá lệch là bản tải trước không bao giờ được dùng
+                        # và mỗi câu gọi Edge hai lần (lỗi 1112-doc-cham-loi-giua-chung)
+                        sau.append((chu_doc_cua(j), phan[j].get("sac") or muc))
                     j += 1
                 self.may.chuan_bi(sau)
             if self.dung is not None and self.dung.is_set():

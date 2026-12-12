@@ -36,3 +36,9 @@ giong_nhung/arthur/*
 !giong_nhung/tay-ban-nha-elevenlabs/
 giong_nhung/tay-ban-nha-elevenlabs/*
 !giong_nhung/tay-ban-nha-elevenlabs/se.npy
+
+# tài liệu nội bộ của sổ lỗi và sơ đồ lỗi (có đường dẫn máy, chữ nội bộ): giữ trên máy, không đưa lên kho công khai
+docs/kien-truc.json
+docs/loi/
+docs/so-do-loi/
+docs/so-loi-bai-hoc.html
